@@ -25,7 +25,7 @@ const settings = {
   steps: true,
   trail: true,
   storm: query.has('storm'),
-  rain: 0.8,
+  rain: 0.35,
   wind: 3,
   lightning: true,
 };

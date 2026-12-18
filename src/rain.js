@@ -47,7 +47,7 @@ export class Rain {
     material.positionNode = pos.toAttribute();
     const visible = hash(instanceIndex.add(count * 3)).lessThan(u.amount);
     material.scaleNode = u.size.mul(select(visible, float(1), float(0)));
-    material.colorNode = vec3(0.42, 0.55, 0.75);
+    material.colorNode = vec3(0.34, 0.44, 0.6);
     // Same size on screen whatever the distance: one drop is about one cell, never a block of them.
     material.sizeAttenuation = false;
     material.mrtNode = mrt({ matId: vec4(MAT.rain, 0, 0, 1) });
