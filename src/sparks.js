@@ -60,6 +60,8 @@ export class Sparks {
       gravity: uniform(-9.5),
       size: uniform(0.11),
       trailDensity: uniform(4),
+      stepDensity: uniform(14),
+      stepColor: uniform(new THREE.Color(0.62, 0.5, 0.36)),
       trailRadius: uniform(0.22),
     };
     const u = this.uniforms;
@@ -72,7 +74,7 @@ export class Sparks {
       If(float(e).lessThan(u.eventCount), () => {
         const ev = events.element(e);
         const isTrail = ev.w.greaterThan(1.5);
-        const active = isTrail.not().or(float(local).lessThan(u.trailDensity));
+        const active = float(local).lessThan(select(isTrail, u.trailDensity, u.stepDensity));
 
         If(active, () => {
           const i = u.ring.add(instanceIndex).mod(uint(count));
@@ -88,12 +90,11 @@ export class Sparks {
             v.assign(vec4(off.mul(0.8).add(vec3(0, mix(0.2, 0.9, rnd(5)), 0)), mix(0.3, 0.8, rnd(6))));
             k.assign(SPARK.trail);
           }).Else(() => {
-            // Part of the burst slides along the ground (a ring), the rest jumps.
-            const ring = rnd(4).lessThan(0.45);
-            const speed = select(ring, mix(2.2, 4.5, rnd(2)), mix(0.5, 2.0, rnd(2))).mul(u.strength);
-            const up = select(ring, mix(0.15, 0.8, rnd(3)), mix(2.0, 5.0, rnd(3))).mul(u.strength);
-            p.assign(vec4(ev.xyz.add(dir.mul(mix(0.02, 0.2, rnd(7)))), 0));
-            v.assign(vec4(dir.mul(speed).add(vec3(0, up, 0)), mix(0.35, 1.0, rnd(5))));
+            // A small puff of dust (or water when it rains) kicked up by the hoof.
+            const speed = mix(0.15, 0.9, rnd(2)).mul(u.strength);
+            const up = mix(0.2, 1.1, rnd(3)).mul(u.strength);
+            p.assign(vec4(ev.xyz.add(dir.mul(mix(0.02, 0.15, rnd(7)))), 0));
+            v.assign(vec4(dir.mul(speed).add(vec3(0, up, 0)), mix(0.25, 0.7, rnd(5))));
             k.assign(SPARK.burst);
           });
         });
@@ -108,8 +109,8 @@ export class Sparks {
 
       If(age.lessThan(life), () => {
         const trail = kind.element(instanceIndex).greaterThan(1.5);
-        const g = select(trail, u.gravity.mul(-0.04), u.gravity);
-        const drag = pow(select(trail, float(0.95), float(0.985)), u.dt.mul(60));
+        const g = select(trail, u.gravity.mul(-0.04), u.gravity.mul(0.45));
+        const drag = pow(select(trail, float(0.95), float(0.93)), u.dt.mul(60));
         const nv = v.xyz.add(vec3(0, g.mul(u.dt), 0)).mul(drag).toVar();
         const np = p.xyz.add(nv.mul(u.dt)).toVar();
         If(np.y.lessThan(0), () => {
@@ -129,18 +130,14 @@ export class Sparks {
     const alive = step(P.w.add(0.0001), V.w);
     const isTrail = step(1.5, K);
 
-    const fire = mix(
-      mix(vec3(3.4, 2.2, 0.7), vec3(2.6, 0.9, 0.18), smoothstep(0.0, 0.35, t)),
-      vec3(0.7, 0.12, 0.03),
-      smoothstep(0.3, 1.0, t),
-    );
+    const dust = vec3(u.stepColor).mul(mix(1.3, 0.4, smoothstep(0.0, 1.0, t)));
     const mist = mix(vec3(0.55, 0.95, 1.3), vec3(0.08, 0.18, 0.5), t);
     const fade = pow(float(1).sub(t), 1.4);
 
     const material = new THREE.SpriteNodeMaterial();
     material.positionNode = P.xyz;
     material.scaleNode = u.size.mul(alive).mul(mix(1.0, 0.4, t)).mul(mix(1, 0.6, isTrail));
-    material.colorNode = mix(fire, mist, isTrail).mul(fade);
+    material.colorNode = mix(dust, mist, isTrail).mul(fade);
     material.mrtNode = mrt({ matId: vec4(MAT.spark, 0, 0, 1) });
     material.fog = false;
 

@@ -1,39 +1,51 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mrt, vec4 } from 'three/tsl';
 import { MAT } from './ascii.js';
 
-// Models from the three.js examples, loaded at runtime (see README for credits).
-const MODELS_URL = 'https://threejs.org/examples/models/gltf/';
+// See the README for the credits of each model.
+const THREE_EXAMPLES = 'https://threejs.org/examples/models/gltf/';
 
 export const CHARACTERS = {
-  horse: {
+  stallion: {
     label: 'Cheval',
-    file: 'Horse.glb',
+    url: '/models/horse.glb', // "Horse" by Henry S, CC BY 4.0, slimmed by scripts/prepare-horse.mjs
+    height: 1.75,
+    // Colour per mesh (null hides it). The saddle and bridle are off for a bare horse.
+    colors: { Horse: 0xf1eee6, Hair: 0xcfc7b8, Horseshoe: 0x5a5a5a, Cornea: 0x202020, Saddle: null },
+    clip: /\|Gallop$/,
+    feet: 'mesh',
+    hoofMesh: /horseshoe/i,
+    footsteps: true,
+    trail: false,
+    trailHeight: 0.6,
+  },
+  horse: {
+    label: 'Cheval low poly',
+    url: THREE_EXAMPLES + 'Horse.glb',
     height: 1.7,
     color: 0xf1eee6,
     clip: null,
     feet: 'morph',
-    burst: 1,
+    footsteps: true,
     trail: false,
     trailHeight: 0.6,
-    camera: new THREE.Vector3(3.6, 3.4, 3.0),
   },
   runner: {
     label: 'Coureur',
-    file: 'Soldier.glb',
+    url: THREE_EXAMPLES + 'Soldier.glb',
     height: 1.8,
     color: 0x9ec9ff,
     clip: /run/i,
     feet: 'bones',
-    burst: 0.6,
+    footsteps: false,
     trail: true,
     trailHeight: 0.55,
-    camera: new THREE.Vector3(3.2, 2.6, 2.6),
   },
 };
 
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const tmp = new THREE.Vector3();
 
 /**
@@ -44,17 +56,28 @@ const tmp = new THREE.Vector3();
  */
 export async function loadCharacter(key) {
   const def = CHARACTERS[key];
-  const gltf = await loader.loadAsync(MODELS_URL + def.file);
+  const gltf = await loader.loadAsync(def.url);
   const model = gltf.scene;
 
-  const material = new THREE.MeshStandardNodeMaterial({ color: def.color, roughness: 0.8, metalness: 0 });
-  material.mrtNode = mrt({ matId: vec4(MAT.body, 0, 0, 1) });
-  model.traverse((o) => {
-    if (o.isMesh) {
-      o.material = material;
-      o.castShadow = true;
-      o.frustumCulled = false;
+  // Flat colours only: the ASCII pass reads luminance, textures would only add noise.
+  const materials = new Map();
+  const materialFor = (color) => {
+    if (!materials.has(color)) {
+      const m = new THREE.MeshStandardNodeMaterial({ color, roughness: 0.8, metalness: 0 });
+      m.mrtNode = mrt({ matId: vec4(MAT.body, 0, 0, 1) });
+      materials.set(color, m);
     }
+    return materials.get(color);
+  };
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const name = o.material?.name ?? '';
+    o.userData.materialName = name;
+    const color = def.colors ? def.colors[name] : def.color;
+    o.material = materialFor(color ?? def.colors?.Horse ?? 0xffffff);
+    o.visible = color !== null;
+    o.castShadow = true;
+    o.frustumCulled = false;
   });
 
   const clip = def.clip ? gltf.animations.find((a) => def.clip.test(a.name)) : gltf.animations[0];
@@ -66,13 +89,13 @@ export async function loadCharacter(key) {
   const box = new THREE.Box3().setFromObject(model);
   const height = box.max.y - box.min.y;
 
-  const feet = def.feet === 'morph' ? findHooves(model, mixer, clip.duration, height) : findFeetBones(model);
+  const feet = def.feet === 'bones' ? findFeetBones(model) : findHooves(model, mixer, clip.duration, height, def.hoofMesh);
   const gait = analyzeGait(model, mixer, clip.duration, feet);
   // Bones sit inside the foot: use the sole of the rest pose instead.
   if (def.feet === 'bones') gait.groundY = box.min.y;
   mixer.setTime(0);
 
-  const trailBone = findBone(model, /hips/i);
+  const trailBone = findBone(model, /hips|pelvis/i);
 
   // root: moves along the path. pivot: turns the model so +z is forward, scales it, sets it on the ground.
   const root = new THREE.Group();
@@ -124,35 +147,43 @@ function findFeetBones(model) {
 }
 
 /**
- * The horse is a morph target animation without bones: find one vertex per
- * hoof among the vertices that reach the lowest point of the cycle, split in
- * four quadrants (front/back along the body, left/right across it).
+ * Hooves from the mesh itself, morph target or skinned: one vertex per hoof
+ * among the vertices that reach the lowest point of the cycle, split in four
+ * quadrants (front/back along the body, left/right across it). `meshName`
+ * picks the mesh to search (the horseshoes when there are some).
  */
-function findHooves(model, mixer, duration, height) {
+function findHooves(model, mixer, duration, height, meshName) {
   let mesh = null;
   model.traverse((o) => {
-    if (!mesh && o.isMesh && o.geometry.morphAttributes.position) mesh = o;
+    if (mesh || !o.isMesh) return;
+    if (meshName ? meshName.test(`${o.name} ${o.userData.materialName}`) : o.geometry.morphAttributes.position) mesh = o;
   });
+  const vertex = (i, target) => {
+    if (mesh.isSkinnedMesh) mesh.skeleton.update();
+    return mesh.getVertexPosition(i, target).applyMatrix4(mesh.matrixWorld);
+  };
   const count = mesh.geometry.attributes.position.count;
   const minY = new Float32Array(count).fill(Infinity);
+  const atMin = new Float32Array(count * 2); // x, z where each vertex is lowest
 
   for (let k = 0; k < 48; k++) {
     mixer.setTime((k / 48) * duration);
     model.updateMatrixWorld(true);
+    if (mesh.isSkinnedMesh) mesh.skeleton.update();
     for (let i = 0; i < count; i++) {
       mesh.getVertexPosition(i, tmp).applyMatrix4(mesh.matrixWorld);
-      if (tmp.y < minY[i]) minY[i] = tmp.y;
+      if (tmp.y < minY[i]) {
+        minY[i] = tmp.y;
+        atMin[i * 2] = tmp.x;
+        atMin[i * 2 + 1] = tmp.z;
+      }
     }
   }
 
   const floor = Math.min(...minY);
   const candidates = [];
-  const rest = new THREE.Vector3();
   for (let i = 0; i < count; i++) {
-    if (minY[i] < floor + 0.03 * height) {
-      rest.fromBufferAttribute(mesh.geometry.attributes.position, i).applyMatrix4(mesh.matrixWorld);
-      candidates.push({ i, x: rest.x, z: rest.z, y: minY[i] });
-    }
+    if (minY[i] < floor + 0.03 * height) candidates.push({ i, x: atMin[i * 2], z: atMin[i * 2 + 1], y: minY[i] });
   }
 
   const ext = (axis) => {
@@ -174,7 +205,7 @@ function findHooves(model, mixer, duration, height) {
 
   return [...quadrants.values()].map(({ i }) => ({
     name: `hoof ${i}`,
-    get: (target) => mesh.getVertexPosition(i, target).applyMatrix4(mesh.matrixWorld),
+    get: (target) => vertex(i, target),
   }));
 }
 

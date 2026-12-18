@@ -7,6 +7,7 @@ export const CHARSETS = [
   { key: 'body', chars: ' .:-=+*#%@' }, // horse, runner, rocks
   { key: 'spark', chars: " .'`*+x#%@" }, // footstep bursts and trails
   { key: 'edge', chars: '|/-\\' }, // silhouettes, picked by gradient direction
+  { key: 'rain', chars: "|/\\.o,'" }, // drops by screen slant, then splashes
 ];
 
 export const ROW = Object.fromEntries(CHARSETS.map((c, i) => [c.key, i]));
