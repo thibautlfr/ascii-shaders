@@ -32,6 +32,14 @@ import { ATLAS_COLS, ATLAS_ROWS, CHARSETS, ROW } from './glyphs.js';
 export const MAT = { sky: 0, ground: 1, body: 2, spark: 3, rain: 4 };
 
 const COLOR_MODES = { Couleurs: 0, Phosphore: 1, Ambre: 2, Blanc: 3 };
+
+/** Colour of a glyph or a dither dot: the scene hue, or a fixed phosphor colour. */
+export const paletteTint = (hue, mode) =>
+  select(
+    mode.lessThan(0.5),
+    hue,
+    select(mode.lessThan(1.5), vec3(0.35, 1.0, 0.5), select(mode.lessThan(2.5), vec3(1.0, 0.66, 0.22), vec3(0.92, 0.94, 0.9))),
+  );
 export const COLOR_MODE_NAMES = Object.keys(COLOR_MODES);
 
 /**
@@ -66,8 +74,8 @@ export function createAsciiNode({ colorTex, idTex, depthTex, atlas, camera }) {
   const atlasNode = texture(atlas);
   const len = (key) => float(CHARSETS[ROW[key]].chars.length);
 
-  const node = Fn(() => {
-    const frag = screenCoordinate.xy;
+  // `frag` is the pixel position to draw: the compositor may move it (glitches).
+  const colorAt = Fn(([frag]) => {
     const cell = floor(frag.div(u.cell));
     const local = fract(frag.div(u.cell));
     const uvAt = (dx, dy) => cell.add(vec2(0.5 + dx, 0.5 + dy)).mul(u.cell).div(screenSize);
@@ -168,11 +176,7 @@ export function createAsciiNode({ colorTex, idTex, depthTex, atlas, camera }) {
     // 4. Colour of the glyph.
     const level = mix(0.3, 1.15, lum);
     const hue = avg.div(max(max(avg.x, avg.y), max(avg.z, 0.0001)));
-    const tint = vec3(0).toVar();
-    If(u.colorMode.lessThan(0.5), () => { tint.assign(hue.mul(level)); })
-      .ElseIf(u.colorMode.lessThan(1.5), () => { tint.assign(vec3(0.35, 1.0, 0.5).mul(level)); })
-      .ElseIf(u.colorMode.lessThan(2.5), () => { tint.assign(vec3(1.0, 0.66, 0.22).mul(level)); })
-      .Else(() => { tint.assign(vec3(0.92, 0.94, 0.9).mul(level)); });
+    const tint = paletteTint(hue, u.colorMode).mul(level).toVar();
 
     // Particles keep their own colour whatever the palette.
     If(kind.greaterThan(2.5), () => { tint.assign(vec3(0.45, 0.6, 0.8)); })
@@ -181,13 +185,8 @@ export function createAsciiNode({ colorTex, idTex, depthTex, atlas, camera }) {
 
     const lit = tint.mul(float(1).sub(isSky.mul(0.6))).add(vec3(0.55, 0.65, 0.9).mul(u.flash.mul(0.5)));
     const asciiColor = u.background.add(vec3(0.01, 0.012, 0.02).mul(u.flash)).add(lit.mul(glyph));
-    const color = mix(asciiColor, colorTex.rgb, u.raw);
+    return asciiColor;
+  });
 
-    // Cinema bars.
-    const bar = screenSize.y.mul(u.letterbox).mul(0.5);
-    const inBar = step(frag.y, bar).add(step(screenSize.y.sub(bar), frag.y));
-    return vec4(mix(color, vec3(0), clamp(inBar, 0, 1)), 1);
-  })();
-
-  return { node, uniforms: u, atlasNode, colorModes: COLOR_MODES };
+  return { colorAt, uniforms: u, atlasNode, colorModes: COLOR_MODES };
 }

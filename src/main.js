@@ -8,6 +8,9 @@ import { SPARK, Sparks } from './sparks.js';
 import { Rain } from './rain.js';
 import { Lightning } from './storm.js';
 import { CHARACTERS, loadCharacter } from './characters.js';
+import { createDither } from './dither.js';
+import { Digital, createCompositor } from './digital.js';
+import { Director } from './director.js';
 
 const query = new URLSearchParams(location.search);
 const statusEl = document.getElementById('status');
@@ -18,15 +21,17 @@ const settings = {
   tempo: 1,
   view: query.get('view') ?? 'Travelling',
   ascii: true,
+  look: query.get('look') === 'dither' ? 'Dither' : 'ASCII',
+  crt: query.has('crt'),
   cellWidth: 6,
   cellHeight: 10,
   colorMode: 'Couleurs',
   letterbox: 0,
   steps: true,
   trail: true,
-  storm: query.has('storm'),
-  rain: 0.35,
-  wind: 3,
+  storm: !query.has('clear'),
+  rain: 0.15,
+  wind: 6,
   lightning: true,
 };
 
@@ -118,8 +123,53 @@ const ascii = createAsciiNode({
 });
 ascii.uniforms.cell.value.set(...cellPixels());
 
+const dither = createDither({
+  colorTex: scenePass.getTextureNode('output'),
+  idTex: scenePass.getTextureNode('matId'),
+  ascii,
+});
+const compositor = createCompositor({ ascii, dither, colorTex: scenePass.getTextureNode('output') });
+compositor.uniforms.look.value = settings.look === 'Dither' ? 1 : 0;
+compositor.uniforms.crt.value = settings.crt ? 1 : 0;
+const digital = new Digital(compositor);
+if (query.has('calm')) digital.settings.rects = digital.settings.glitches = false;
+// Glitches switch the look: keep the panel in step.
+digital.onLook = (v) => {
+  settings.look = v > 0.5 ? 'Dither' : 'ASCII';
+  gui?.controllersRecursive().forEach((c) => c.updateDisplay());
+};
+
+const baseFov = 40;
+let shotTempo = 1;
+const director = new Director({
+  camera,
+  digital,
+  onTempo: (k) => {
+    shotTempo = k;
+    if (current) settings.tempo = current.def.tempo * k;
+  },
+});
+
+if (import.meta.env.DEV) window.director = director; // for debugging in the console
+
+function setCinematic(on) {
+  director.settings.enabled = on;
+  if (!on) {
+    director.stop();
+    camera.fov = baseFov;
+    camera.updateProjectionMatrix();
+    director.onTempo(1);
+    placeCamera();
+  } else {
+    controls.enabled = false;
+    director.cut(true);
+  }
+  gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  updateStatus();
+}
+
 const pipeline = new THREE.RenderPipeline(renderer);
-pipeline.outputNode = ascii.node;
+pipeline.outputNode = compositor.node;
 
 function cellPixels() {
   const pr = renderer.getPixelRatio();
@@ -169,12 +219,15 @@ async function setCharacter(key) {
 
 function updateStatus() {
   if (!current) return;
-  const hint = settings.view === 'Travelling' ? 'H masque l’interface' : 'glisser pour tourner · H masque l’interface';
-  statusEl.textContent = `${backend} · ${current.def.label.toLowerCase()} · ${hint}`;
+  const hint = director.settings.enabled || settings.view === 'Travelling' ? 'H masque l’interface' : 'glisser pour tourner · H masque l’interface';
+  let music = director.music ? ` · ${director.music.name} (${director.settings.bpm} BPM${director.music.score ? ', partition' : ''})` : '';
+  if (director.take) music += ` · coupes tapées : ${director.take.length}`;
+  else if (director.myCuts?.length && director.settings.myCuts) music += ` · mes coupes (${director.myCuts.length})`;
+  statusEl.textContent = `${backend} · ${current.def.label.toLowerCase()}${music} · ${hint}`;
 }
 
 function placeCamera() {
-  if (!current) return;
+  if (!current || director.settings.enabled) return;
   controls.enabled = settings.view !== 'Travelling';
   updateStatus();
   if (!controls.enabled) return;
@@ -227,6 +280,7 @@ function updateStorm(dt) {
 const timer = new THREE.Timer();
 timer.connect(document);
 const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector2();
 const target = new THREE.Vector3();
 let clock = 0;
 
@@ -278,7 +332,9 @@ function tick() {
 
     // Camera
     followTarget(target);
-    if (settings.view === 'Travelling') {
+    if (director.settings.enabled) {
+      // placed by the director below
+    } else if (settings.view === 'Travelling') {
       const drift = Math.sin(clock * 0.12) * 0.35;
       tmp.set(c.def.shotDistance, 1.1 + Math.sin(clock * 0.21) * 0.2, c.def.shotDistance * 0.13).applyAxisAngle(THREE.Object3D.DEFAULT_UP, drift);
       camera.position.copy(target).add(tmp);
@@ -298,6 +354,12 @@ function tick() {
   }
 
   sparks.update(dt);
+  // Real time, not slowed down: the digital effects live on the screen, not in the scene.
+  const auto = current ? director.update(real, target, current.def.height) : {};
+  compositor.uniforms.fade.value = director.fade;
+  compositor.uniforms.time.value = clock;
+  const size = renderer.getDrawingBufferSize(tmp2);
+  digital.update(real, size.x, size.y, ascii.uniforms.cell.value, auto);
   pipeline.render();
 }
 
@@ -317,6 +379,78 @@ fStorm.add(settings, 'rain', 0, 1, 0.01).name('pluie');
 fStorm.add(settings, 'wind', 0, 8, 0.1).name('vent');
 fStorm.add(settings, 'lightning').name('éclairs');
 fStorm.add({ strike: () => lightning.strike(target, camera) }, 'strike').name('éclair maintenant');
+
+const fLook = gui.addFolder('Numérique');
+fLook.add(settings, 'look', ['ASCII', 'Dither']).name('rendu').onChange((v) => (compositor.uniforms.look.value = v === 'Dither' ? 1 : 0));
+fLook.add(settings, 'crt').name('télé cathodique').onChange((v) => (compositor.uniforms.crt.value = v ? 1 : 0));
+fLook.add(dither.uniforms.pixel, 'value', 2, 16, 1).name('taille du point dither');
+fLook.add(dither.uniforms.levels, 'value', 2, 6, 1).name('niveaux dither');
+fLook.add(digital.settings, 'rects').name('rectangles');
+fLook.add(digital.settings, 'rectRate', 0.1, 8, 0.1).name('rectangles / s');
+fLook.add(digital.settings, 'crossing', 0, 1, 0.05).name('croisements');
+fLook.add(compositor.uniforms.border, 'value', 0, 1, 1).name('bord des rectangles');
+fLook.add(digital.settings, 'glitches').name('glitchs');
+fLook.add(digital.settings, 'glitchSwitchesLook').name('glitch change le rendu');
+fLook.add(digital.settings, 'glitchMin', 0.5, 30, 0.5).name('glitch, au plus tôt (s)');
+fLook.add(digital.settings, 'glitchMax', 0.5, 30, 0.5).name('glitch, au plus tard (s)');
+fLook.add({ go: () => digital.glitchNow() }, 'go').name('glitch maintenant');
+
+const fCine = gui.addFolder('Cinématique');
+const musicInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'audio/*', hidden: true });
+document.body.appendChild(musicInput);
+async function loadMusic(file) {
+  if (!file) return;
+  statusEl.textContent = `analyse de ${file.name}…`;
+  try {
+    await director.loadMusic(file);
+  } catch (err) {
+    console.error(err);
+    statusEl.textContent = `impossible de lire ${file.name}`;
+    return;
+  }
+  gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  updateStatus();
+}
+musicInput.addEventListener('change', () => loadMusic(musicInput.files[0]));
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  loadMusic([...e.dataTransfer.files].find((f) => f.type.startsWith('audio')));
+});
+const playMusic = () => {
+  if (!director.music) return musicInput.click();
+  document.activeElement?.blur(); // so the space bar taps cuts instead of pressing a button
+  director.play();
+  controls.enabled = false;
+  gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  updateStatus();
+};
+fCine.add(director.settings, 'enabled').name('mode cinématique').onChange(setCinematic);
+fCine.add({ load: () => musicInput.click() }, 'load').name('charger une musique…');
+fCine.add({ play: playMusic }, 'play').name('lecture depuis le début');
+fCine.add({ stop: () => director.stop() }, 'stop').name('arrêter la musique');
+fCine.add(director.settings, 'start', 0, 300, 0.1).name('début (s)');
+fCine.add(director.settings, 'duration', 4, 120, 1).name('durée (s)');
+fCine.add(director.settings, 'fadeOut', 0, 10, 0.1).name('fondu final (s)');
+fCine.add(director.settings, 'bpm', 60, 200, 0.5).name('tempo (BPM)');
+fCine.add(director.settings, 'beatsPerShot', [1, 2, 4, 8, 16]).name('temps par plan');
+fCine.add(director.settings, 'glitchOnAccents').name('glitch sur les temps forts');
+fCine.add(director.settings, 'rectsOnBeats').name('rectangles sur les temps');
+fCine.add(director.settings, 'followScore').name('suivre la partition du morceau');
+fCine.add(director.settings, 'recordCuts').name('taper mes coupes (espace)');
+fCine.add(director.settings, 'myCuts').name('utiliser mes coupes').onChange(updateStatus);
+fCine.add(director.settings, 'tapLatency', 0, 0.3, 0.01).name('retard de frappe (s)');
+fCine
+  .add({ copy: () => navigator.clipboard.writeText(JSON.stringify(director.myCuts ?? [])) }, 'copy')
+  .name('copier mes coupes');
+fCine
+  .add({ clear: () => (director.clearMyCuts(), updateStatus()) }, 'clear')
+  .name('effacer mes coupes');
+director.onTake = () => {
+  director.settings.recordCuts = false;
+  gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  updateStatus();
+};
 
 const fAscii = gui.addFolder('ASCII');
 fAscii.add(settings, 'ascii').name('effet ASCII').onChange((v) => (ascii.uniforms.raw.value = v ? 0 : 1));
@@ -338,8 +472,25 @@ fFx.add(settings, 'trail').name('traînée');
 fFx.add(sparks.uniforms.trailDensity, 'value', 0, sparks.burst, 1).name('densité traînée');
 fFx.add(sparks.uniforms.size, 'value', 0.02, 0.3, 0.005).name('taille');
 
+// Space taps a cut while « taper mes coupes » records, before any button sees it.
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.code !== 'Space' || e.repeat || !director.tap()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    updateStatus();
+  },
+  true,
+);
+
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 'h' || e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT') return;
+  const key = e.key.toLowerCase();
+  if (key === 'g') return digital.glitchNow();
+  if (key === 'c') return setCinematic(!director.settings.enabled);
+  if (key === 'p') return director.playing ? director.stop() : playMusic();
+  if (e.key.toLowerCase() !== 'h') return;
   const hidden = !gui._hidden;
   gui.show(!hidden);
   hudEl.style.display = hidden ? 'none' : '';
@@ -353,4 +504,5 @@ window.addEventListener('resize', () => {
 });
 
 await setCharacter(settings.character);
+if (query.has('cinema')) setCinematic(true);
 renderer.setAnimationLoop(tick);

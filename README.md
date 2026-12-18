@@ -13,10 +13,15 @@ npm install
 npm run dev
 ```
 
-- `?storm` starts in the thunderstorm.
+- `?clear` starts without the thunderstorm (it rains by default).
 - `?view=Plongée` (or `Côté`, `Face`, `Dessus`) starts with an orbit camera instead of the cinematic travelling shot.
 - `?model=runner` starts with the runner, `?model=realistic` with the realistic horse.
+- `?look=dither` starts with the dither look instead of ASCII.
+- `?calm` starts without the digital rectangles and glitches.
+- `?crt` starts with the cathode ray tube effect.
+- `?cinema` starts in the cinematic mode.
 - `?webgl` forces the WebGL 2 backend.
+- `G` triggers a glitch now, `C` toggles the cinematic mode, `P` plays or stops the music.
 - `H` hides the interface, for clean captures. The « bandes cinéma » slider adds letterbox bars and « vitesse du temps » slows everything down.
 
 ## How it works
@@ -31,6 +36,20 @@ npm run dev
 4. on bodies, draws `| / - \` instead when the depth jumps between neighbouring cells, following the direction of the jump. This gives the silhouettes.
 
 The glyph atlas is drawn on a canvas at the exact cell size in device pixels, then sampled with nearest filtering, so the characters stay sharp.
+
+**Dither** (`src/dither.js`). The other look: the screen is cut into big pixels, each one reads the scene once and rounds its brightness to a few levels, an 8×8 Bayer matrix deciding which way it rounds. It shares the palettes, exposure and lightning of the ASCII pass.
+
+**Digital effects** (`src/digital.js`). Both looks are functions of the pixel position, so the final pass picks one per pixel:
+
+- rectangles and squares pop open in a few hard frames (in steps, as a line that unfolds, or with a stutter), stay a moment, drop a frame now and then, and cut out. Inside them the frame shows the opposite look (dither in ASCII, ASCII in dither); where two of them cross, the base look comes back. Most new rectangles land across another one;
+- glitches come at a random moment inside an interval set in the « Numérique » panel, and each one switches the base look between ASCII and dither. For a fraction of a second, bands of the screen slide sideways, switch look or swap their colours, scanlines appear, and now and then the whole frame flips to the other look;
+- an optional cathode ray tube: curved glass, about 270 scanlines, an RGB phosphor mask, a vignette, a rolling bar and a slight flicker.
+
+**Cinematic mode** (`src/director.js`). The camera cuts between eight shots (side travelling, low front, hooves, the horse running past a still camera, crane, from behind, portrait, from above), some of them slowed down. Cuts land every few beats, with bursts of rectangles on the beats and glitches on the accents. Load a track with « charger une musique… » or by dropping it on the page: the beat is detected in the browser (the low end of the track gives the kicks, an autocorrelation the tempo, then the grid is refined so the cuts do not drift). « lecture depuis le début » plays the extract set by « début » and « durée », 0 to 32 s by default, and fades sound and picture to black over the last seconds. Without a track, it cuts on a steady tempo.
+
+**Scores** (`src/scores.js`). Automatic detection struggles with syncopated drums, and the beat is not the whole story: the voice has its own rhythm. A known track can follow a hand-written score instead: its beat grid, measured once, the exact times of the cuts, and what happens in each part of the song (shots to pick from, horse speed, rectangles, glitches, look). A loaded file whose name matches the score uses it, unless « suivre la partition du morceau » is off. The one score so far is for *EMOTICONE* by Yvnnis (113.84 BPM, 0 to 34.6 s): the cuts follow the voice, one at the end of each slow sung phrase over the calm intro, then one on every word once the words speed up, a word per beat, with quick ones in the beat-long silences. The intro stays in ASCII, the drop switches to dither with a glitch on each bar, the silences and the last words are almost frozen in clean ASCII. The word times come from a local transcription and the attacks of the voice. The track itself is not in the repository.
+
+**Tapping the cuts by hand.** Tick « taper mes coupes (espace) », play the track and press the space bar on each cut: the camera cuts at once, and at the end the taps become this track's cuts, kept in the browser (« utiliser mes coupes » to switch between them and the score, « retard de frappe » to make up for the time a finger takes, « copier mes coupes » to get them as JSON for a score).
 
 **Particles** (`src/sparks.js`). Up to 32,768 particles live in GPU storage buffers. One compute shader writes new particles into a ring buffer (dust at each footstep, or the runner's trail), another moves them (gravity, drag, bounce on the ground). They are drawn as small opaque sprites that write the `spark` material id: the ASCII pass turns them into characters, with their own colour whatever the palette.
 
