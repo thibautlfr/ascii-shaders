@@ -14,8 +14,8 @@ const statusEl = document.getElementById('status');
 const hudEl = document.getElementById('hud');
 
 const settings = {
-  character: { runner: 'runner', lowpoly: 'horse' }[query.get('model')] ?? 'stallion',
-  tempo: 0.6, // the gallop is a real-time cycle (0.96 s): slow it down for a cinematic feel
+  character: { runner: 'runner', realistic: 'stallion' }[query.get('model')] ?? 'horse',
+  tempo: 1,
   view: query.get('view') ?? 'Travelling',
   ascii: true,
   cellWidth: 6,
@@ -161,6 +161,7 @@ async function setCharacter(key) {
   prevPhase = current.action.time;
   settings.trail = current.def.trail;
   settings.steps = current.def.footsteps;
+  settings.tempo = current.def.tempo;
   gui.controllersRecursive().forEach((c) => c.updateDisplay());
   placeCamera();
   updateStatus();
@@ -279,7 +280,7 @@ function tick() {
     followTarget(target);
     if (settings.view === 'Travelling') {
       const drift = Math.sin(clock * 0.12) * 0.35;
-      tmp.set(6.4, 1.1 + Math.sin(clock * 0.21) * 0.2, 0.8).applyAxisAngle(THREE.Object3D.DEFAULT_UP, drift);
+      tmp.set(c.def.shotDistance, 1.1 + Math.sin(clock * 0.21) * 0.2, c.def.shotDistance * 0.13).applyAxisAngle(THREE.Object3D.DEFAULT_UP, drift);
       camera.position.copy(target).add(tmp);
       camera.lookAt(target.x, target.y - 0.1, target.z + 0.5);
     } else {

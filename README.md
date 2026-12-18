@@ -15,7 +15,7 @@ npm run dev
 
 - `?storm` starts in the thunderstorm.
 - `?view=Plongée` (or `Côté`, `Face`, `Dessus`) starts with an orbit camera instead of the cinematic travelling shot.
-- `?model=runner` starts with the runner, `?model=lowpoly` with the low poly horse.
+- `?model=runner` starts with the runner, `?model=realistic` with the realistic horse.
 - `?webgl` forces the WebGL 2 backend.
 - `H` hides the interface, for clean captures. The « bandes cinéma » slider adds letterbox bars and « vitesse du temps » slows everything down.
 
@@ -40,8 +40,8 @@ The glyph atlas is drawn on a canvas at the exact cell size in device pixels, th
 
 ## Models
 
-- **Horse** (the main one): ["Horse"](https://skfb.ly/pD7Uq) by Henry S, licensed under [Creative Commons Attribution 4.0](http://creativecommons.org/licenses/by/4.0/). Changes: textures removed, the gallop loops closed (the last frame did not match the first, the right front leg snapped at every cycle), animations resampled and the file compressed with meshopt by `scripts/prepare-horse.mjs`, from 18.9 MB to 2.8 MB. It ships with 28 animations (gallop, walk, buck, jump…); the scene uses `Gallop`.
-- **Low poly horse**: `Horse.glb` from the [three.js examples](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf), originally from the ro.me project by Mirada. Loaded at runtime.
+- **Realistic horse**: ["Horse"](https://skfb.ly/pD7Uq) by Henry S, licensed under [Creative Commons Attribution 4.0](http://creativecommons.org/licenses/by/4.0/). Changes: textures removed, the gallop loops closed (the last frame did not match the first, the right front leg snapped at every cycle), animations resampled and the file compressed with meshopt by `scripts/prepare-horse.mjs`, from 18.9 MB to 2.8 MB. It ships with 28 animations (gallop, walk, buck, jump…); the scene uses `Gallop`.
+- **Horse** (the default one): `Horse.glb` from the [three.js examples](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf), originally from the ro.me project by Mirada. Loaded at runtime.
 - **Runner**: `Soldier.glb` from the three.js examples (Mixamo character and animation). Loaded at runtime.
 
 To rebuild the horse from the Sketchfab download (GLB, 1k textures):

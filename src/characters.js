@@ -9,7 +9,9 @@ const THREE_EXAMPLES = 'https://threejs.org/examples/models/gltf/';
 
 export const CHARACTERS = {
   stallion: {
-    label: 'Cheval',
+    label: 'Cheval réaliste',
+    shotDistance: 6.4, // travelling camera distance
+    tempo: 0.6, // its gallop is a real-time cycle (0.96 s): slow it down for a cinematic feel
     url: '/models/horse.glb', // "Horse" by Henry S, CC BY 4.0, slimmed by scripts/prepare-horse.mjs
     height: 1.75,
     // Colour per mesh (null hides it). The saddle and bridle are off for a bare horse.
@@ -22,7 +24,9 @@ export const CHARACTERS = {
     trailHeight: 0.6,
   },
   horse: {
-    label: 'Cheval low poly',
+    label: 'Cheval',
+    shotDistance: 4.8,
+    tempo: 1, // a slow 1.5 s cycle already
     url: THREE_EXAMPLES + 'Horse.glb',
     height: 1.7,
     color: 0xf1eee6,
@@ -34,6 +38,8 @@ export const CHARACTERS = {
   },
   runner: {
     label: 'Coureur',
+    shotDistance: 4.8,
+    tempo: 1,
     url: THREE_EXAMPLES + 'Soldier.glb',
     height: 1.8,
     color: 0x9ec9ff,
