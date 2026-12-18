@@ -11,6 +11,7 @@ import { CHARACTERS, loadCharacter } from './characters.js';
 import { createDither } from './dither.js';
 import { Digital, createCompositor } from './digital.js';
 import { Director } from './director.js';
+import { Backdrop } from './scenery.js';
 
 const query = new URLSearchParams(location.search);
 const statusEl = document.getElementById('status');
@@ -33,6 +34,7 @@ const settings = {
   rain: 0.15,
   wind: 6,
   lightning: true,
+  mountains: !query.has('bare'),
 };
 
 // Renderer: WebGPU when the browser has it, WebGL 2 otherwise (same code, TSL compiles to both).
@@ -48,7 +50,7 @@ const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2';
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x000000, 18, 48);
 
-const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 300); // far enough for the sky dome
 camera.position.set(0, 6, 8);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -99,6 +101,10 @@ function placeRock(i) {
   rocks.instanceMatrix.needsUpdate = true;
 }
 rockData.forEach((_, i) => placeRock(i));
+
+// Mountains and clouds far away.
+const backdrop = new Backdrop(scene);
+backdrop.visible = settings.mountains;
 
 // Particles, rain, lightning
 const sparks = new Sparks(renderer);
@@ -356,6 +362,7 @@ function tick() {
   sparks.update(dt);
   // Real time, not slowed down: the digital effects live on the screen, not in the scene.
   const auto = current ? director.update(real, target, current.def.height) : {};
+  if (current) backdrop.update(target, camera, stormMix, lightning.flash); // after the camera has moved
   compositor.uniforms.fade.value = director.fade;
   compositor.uniforms.time.value = clock;
   const size = renderer.getDrawingBufferSize(tmp2);
@@ -378,6 +385,7 @@ fStorm.add(settings, 'storm').name('orage');
 fStorm.add(settings, 'rain', 0, 1, 0.01).name('pluie');
 fStorm.add(settings, 'wind', 0, 8, 0.1).name('vent');
 fStorm.add(settings, 'lightning').name('éclairs');
+fScene.add(settings, 'mountains').name('montagnes et nuages').onChange((v) => (backdrop.visible = v));
 fStorm.add({ strike: () => lightning.strike(target, camera) }, 'strike').name('éclair maintenant');
 
 const fLook = gui.addFolder('Numérique');

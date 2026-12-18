@@ -18,6 +18,7 @@ npm run dev
 - `?model=runner` starts with the runner, `?model=realistic` with the realistic horse.
 - `?look=dither` starts with the dither look instead of ASCII.
 - `?calm` starts without the digital rectangles and glitches.
+- `?bare` starts without the mountains and the clouds.
 - `?crt` starts with the cathode ray tube effect.
 - `?cinema` starts in the cinematic mode.
 - `?webgl` forces the WebGL 2 backend.
@@ -52,6 +53,8 @@ The glyph atlas is drawn on a canvas at the exact cell size in device pixels, th
 **Tapping the cuts by hand.** Tick « taper mes coupes (espace) », play the track and press the space bar on each cut: the camera cuts at once, and at the end the taps become this track's cuts, kept in the browser (« utiliser mes coupes » to switch between them and the score, « retard de frappe » to make up for the time a finger takes, « copier mes coupes » to get them as JSON for a score).
 
 **Particles** (`src/sparks.js`). Up to 32,768 particles live in GPU storage buffers. One compute shader writes new particles into a ring buffer (dust at each footstep, or the runner's trail), another moves them (gravity, drag, bounce on the ground). They are drawn as small opaque sprites that write the `spark` material id: the ASCII pass turns them into characters, with their own colour whatever the palette.
+
+**Scenery** (`src/scenery.js`). Far away, two rings of faceted mountains follow the horse (dark hills just past the fog, snowy peaks behind) and a sky dome around the camera carries fractal noise clouds that drift with time and light up with the lightning. All of it stays dim so the horse and the ground keep the light, but the black sky now has matter for the rectangles to reveal.
 
 **Storm** (`src/rain.js`, `src/storm.js`). 14,000 raindrops fall in a box that follows the horse, moved by a compute shader and drawn one cell wide whatever their distance. The ASCII pass draws them as `|`, `/` or `\` depending on how the wind looks from the camera, and makes a few ground cells blink `o` or `.` as splashes. Lightning comes as two or three quick flashes: the lights jump, every glyph brightens and a jagged bolt appears on the horizon. The dust at the hooves turns into water.
 
