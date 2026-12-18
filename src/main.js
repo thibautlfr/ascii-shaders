@@ -12,6 +12,7 @@ import { createDither } from './dither.js';
 import { Digital, createCompositor } from './digital.js';
 import { Director } from './director.js';
 import { Backdrop } from './scenery.js';
+import { exportVideo } from './export.js';
 
 const query = new URLSearchParams(location.search);
 const statusEl = document.getElementById('status');
@@ -26,7 +27,7 @@ const settings = {
   crt: query.has('crt'),
   cellWidth: 6,
   cellHeight: 10,
-  colorMode: 'Couleurs',
+  colorMode: 'Colour',
   letterbox: 0,
   steps: true,
   trail: true,
@@ -37,10 +38,16 @@ const settings = {
   mountains: !query.has('bare'),
 };
 
+// Vertical format for stories: a fixed 1080 × 1920 canvas (540 × 960 at a pixel
+// ratio of 2, so the glyphs have the size they have on a retina screen),
+// scaled down to fit the window.
+const story = query.has('story');
+const STORY = { width: 540, height: 960, pixelRatio: 2 };
+
 // Renderer: WebGPU when the browser has it, WebGL 2 otherwise (same code, TSL compiles to both).
 const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: query.has('webgl') });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(story ? STORY.pixelRatio : Math.min(window.devicePixelRatio, 2));
+renderer.setSize(story ? STORY.width : window.innerWidth, story ? STORY.height : window.innerHeight, !story);
 renderer.setClearColor(0x000000, 1);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
@@ -58,6 +65,19 @@ controls.enablePan = false;
 controls.minDistance = 3;
 controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI * 0.47;
+
+function fitCanvas() {
+  if (story) {
+    const k = Math.min(window.innerWidth / STORY.width, window.innerHeight / STORY.height);
+    Object.assign(renderer.domElement.style, { width: `${STORY.width * k}px`, height: `${STORY.height * k}px`, margin: '0 auto' });
+    camera.aspect = STORY.width / STORY.height;
+  } else {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+  }
+  camera.updateProjectionMatrix();
+}
+fitCanvas();
 
 // Lights
 const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x1d2a14, 0.8);
@@ -156,6 +176,7 @@ const director = new Director({
   },
 });
 
+director.frame = story ? 1.4 : 1; // the vertical frame is narrow: step back
 if (import.meta.env.DEV) window.director = director; // for debugging in the console
 
 function setCinematic(on) {
@@ -200,14 +221,14 @@ let trailClock = 0;
 // Camera offsets from the character (which always faces +z).
 const VIEWS = {
   Travelling: null, // cinematic: low, from the side, slowly drifting
-  Plongée: new THREE.Vector3(3.6, 3.4, 3.0),
-  Côté: new THREE.Vector3(7, 1.6, 0),
-  Face: new THREE.Vector3(1.4, 1.1, 7),
-  Dessus: new THREE.Vector3(0, 13, 0.01),
+  High: new THREE.Vector3(3.6, 3.4, 3.0),
+  Side: new THREE.Vector3(7, 1.6, 0),
+  Front: new THREE.Vector3(1.4, 1.1, 7),
+  Top: new THREE.Vector3(0, 13, 0.01),
 };
 
 async function setCharacter(key) {
-  statusEl.textContent = `chargement de ${CHARACTERS[key].label.toLowerCase()}…`;
+  statusEl.textContent = `loading the ${CHARACTERS[key].label.toLowerCase()}…`;
   cache[key] ??= await loadCharacter(key);
   const position = current ? current.root.position.clone() : new THREE.Vector3();
   if (current) scene.remove(current.root);
@@ -225,10 +246,10 @@ async function setCharacter(key) {
 
 function updateStatus() {
   if (!current) return;
-  const hint = director.settings.enabled || settings.view === 'Travelling' ? 'H masque l’interface' : 'glisser pour tourner · H masque l’interface';
-  let music = director.music ? ` · ${director.music.name} (${director.settings.bpm} BPM${director.music.score ? ', partition' : ''})` : '';
-  if (director.take) music += ` · coupes tapées : ${director.take.length}`;
-  else if (director.myCuts?.length && director.settings.myCuts) music += ` · mes coupes (${director.myCuts.length})`;
+  const hint = director.settings.enabled || settings.view === 'Travelling' ? 'H hides the interface' : 'drag to orbit · H hides the interface';
+  let music = director.music ? ` · ${director.music.name} (${director.settings.bpm} BPM${director.music.score ? ', score' : ''})` : '';
+  if (director.take) music += ` · tapped cuts: ${director.take.length}`;
+  else if (director.myCuts?.length && director.settings.myCuts) music += ` · my cuts (${director.myCuts.length})`;
   statusEl.textContent = `${backend} · ${current.def.label.toLowerCase()}${music} · ${hint}`;
 }
 
@@ -294,9 +315,10 @@ function phaseCrossed(prev, cur, t) {
   return prev <= cur ? t > prev && t <= cur : t > prev || t <= cur;
 }
 
-function tick() {
+// `step`: a fixed time step, when the video export drives the frames.
+function tick(step) {
   timer.update();
-  const real = Math.min(timer.getDelta(), 1 / 20);
+  const real = step ?? Math.min(timer.getDelta(), 1 / 20);
   const dt = real * settings.tempo;
   clock += real;
 
@@ -372,48 +394,48 @@ function tick() {
 
 // UI
 const gui = new GUI({ title: 'ASCII shaders' });
-const fScene = gui.addFolder('Scène');
+const fScene = gui.addFolder('Scene');
 fScene
   .add(settings, 'character', Object.fromEntries(Object.entries(CHARACTERS).map(([k, v]) => [v.label, k])))
-  .name('modèle')
+  .name('model')
   .onChange(setCharacter);
-fScene.add(settings, 'view', Object.keys(VIEWS)).name('vue').onChange(placeCamera);
-fScene.add(settings, 'tempo', 0.05, 1.5, 0.01).name('vitesse du temps');
+fScene.add(settings, 'view', Object.keys(VIEWS)).name('view').onChange(placeCamera);
+fScene.add(settings, 'tempo', 0.05, 1.5, 0.01).name('time speed');
 
-const fStorm = gui.addFolder('Orage');
-fStorm.add(settings, 'storm').name('orage');
-fStorm.add(settings, 'rain', 0, 1, 0.01).name('pluie');
-fStorm.add(settings, 'wind', 0, 8, 0.1).name('vent');
-fStorm.add(settings, 'lightning').name('éclairs');
-fScene.add(settings, 'mountains').name('montagnes et nuages').onChange((v) => (backdrop.visible = v));
-fStorm.add({ strike: () => lightning.strike(target, camera) }, 'strike').name('éclair maintenant');
+const fStorm = gui.addFolder('Storm');
+fStorm.add(settings, 'storm').name('storm');
+fStorm.add(settings, 'rain', 0, 1, 0.01).name('rain');
+fStorm.add(settings, 'wind', 0, 8, 0.1).name('wind');
+fStorm.add(settings, 'lightning').name('lightning');
+fScene.add(settings, 'mountains').name('mountains and clouds').onChange((v) => (backdrop.visible = v));
+fStorm.add({ strike: () => lightning.strike(target, camera) }, 'strike').name('strike now');
 
-const fLook = gui.addFolder('Numérique');
-fLook.add(settings, 'look', ['ASCII', 'Dither']).name('rendu').onChange((v) => (compositor.uniforms.look.value = v === 'Dither' ? 1 : 0));
-fLook.add(settings, 'crt').name('télé cathodique').onChange((v) => (compositor.uniforms.crt.value = v ? 1 : 0));
-fLook.add(dither.uniforms.pixel, 'value', 2, 16, 1).name('taille du point dither');
-fLook.add(dither.uniforms.levels, 'value', 2, 6, 1).name('niveaux dither');
+const fLook = gui.addFolder('Digital');
+fLook.add(settings, 'look', ['ASCII', 'Dither']).name('look').onChange((v) => (compositor.uniforms.look.value = v === 'Dither' ? 1 : 0));
+fLook.add(settings, 'crt').name('CRT').onChange((v) => (compositor.uniforms.crt.value = v ? 1 : 0));
+fLook.add(dither.uniforms.pixel, 'value', 2, 16, 1).name('dither dot size');
+fLook.add(dither.uniforms.levels, 'value', 2, 6, 1).name('dither levels');
 fLook.add(digital.settings, 'rects').name('rectangles');
 fLook.add(digital.settings, 'rectRate', 0.1, 8, 0.1).name('rectangles / s');
-fLook.add(digital.settings, 'crossing', 0, 1, 0.05).name('croisements');
-fLook.add(compositor.uniforms.border, 'value', 0, 1, 1).name('bord des rectangles');
-fLook.add(digital.settings, 'glitches').name('glitchs');
-fLook.add(digital.settings, 'glitchSwitchesLook').name('glitch change le rendu');
-fLook.add(digital.settings, 'glitchMin', 0.5, 30, 0.5).name('glitch, au plus tôt (s)');
-fLook.add(digital.settings, 'glitchMax', 0.5, 30, 0.5).name('glitch, au plus tard (s)');
-fLook.add({ go: () => digital.glitchNow() }, 'go').name('glitch maintenant');
+fLook.add(digital.settings, 'crossing', 0, 1, 0.05).name('crossings');
+fLook.add(compositor.uniforms.border, 'value', 0, 1, 1).name('rectangle border');
+fLook.add(digital.settings, 'glitches').name('glitches');
+fLook.add(digital.settings, 'glitchSwitchesLook').name('glitch switches the look');
+fLook.add(digital.settings, 'glitchMin', 0.5, 30, 0.5).name('glitch, earliest (s)');
+fLook.add(digital.settings, 'glitchMax', 0.5, 30, 0.5).name('glitch, latest (s)');
+fLook.add({ go: () => digital.glitchNow() }, 'go').name('glitch now');
 
-const fCine = gui.addFolder('Cinématique');
+const fCine = gui.addFolder('Cinematic');
 const musicInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'audio/*', hidden: true });
 document.body.appendChild(musicInput);
 async function loadMusic(file) {
   if (!file) return;
-  statusEl.textContent = `analyse de ${file.name}…`;
+  statusEl.textContent = `analysing ${file.name}…`;
   try {
     await director.loadMusic(file);
   } catch (err) {
     console.error(err);
-    statusEl.textContent = `impossible de lire ${file.name}`;
+    statusEl.textContent = `could not read ${file.name}`;
     return;
   }
   gui.controllersRecursive().forEach((c) => c.updateDisplay());
@@ -433,27 +455,79 @@ const playMusic = () => {
   gui.controllersRecursive().forEach((c) => c.updateDisplay());
   updateStatus();
 };
-fCine.add(director.settings, 'enabled').name('mode cinématique').onChange(setCinematic);
-fCine.add({ load: () => musicInput.click() }, 'load').name('charger une musique…');
-fCine.add({ play: playMusic }, 'play').name('lecture depuis le début');
-fCine.add({ stop: () => director.stop() }, 'stop').name('arrêter la musique');
-fCine.add(director.settings, 'start', 0, 300, 0.1).name('début (s)');
-fCine.add(director.settings, 'duration', 4, 120, 1).name('durée (s)');
-fCine.add(director.settings, 'fadeOut', 0, 10, 0.1).name('fondu final (s)');
+fCine.add(director.settings, 'enabled').name('cinematic mode').onChange(setCinematic);
+fCine.add({ load: () => musicInput.click() }, 'load').name('load a track…');
+fCine.add({ play: playMusic }, 'play').name('play from the start');
+fCine.add({ stop: () => director.stop() }, 'stop').name('stop the music');
+fCine.add(director.settings, 'start', 0, 300, 0.1).name('start (s)');
+fCine.add(director.settings, 'duration', 4, 120, 1).name('length (s)');
+fCine.add(director.settings, 'fadeOut', 0, 10, 0.1).name('fade out (s)');
 fCine.add(director.settings, 'bpm', 60, 200, 0.5).name('tempo (BPM)');
-fCine.add(director.settings, 'beatsPerShot', [1, 2, 4, 8, 16]).name('temps par plan');
-fCine.add(director.settings, 'glitchOnAccents').name('glitch sur les temps forts');
-fCine.add(director.settings, 'rectsOnBeats').name('rectangles sur les temps');
-fCine.add(director.settings, 'followScore').name('suivre la partition du morceau');
-fCine.add(director.settings, 'recordCuts').name('taper mes coupes (espace)');
-fCine.add(director.settings, 'myCuts').name('utiliser mes coupes').onChange(updateStatus);
-fCine.add(director.settings, 'tapLatency', 0, 0.3, 0.01).name('retard de frappe (s)');
+fCine.add(director.settings, 'beatsPerShot', [1, 2, 4, 8, 16]).name('beats per shot');
+fCine.add(director.settings, 'glitchOnAccents').name('glitch on accents');
+fCine.add(director.settings, 'rectsOnBeats').name('rectangles on beats');
+fCine.add(director.settings, 'followScore').name('follow the track’s score');
+
+// Video export: the loaded track's extract, frame by frame at 30 fps, to an MP4 in captures/.
+let exporting = false;
+async function exportStory() {
+  if (exporting) return;
+  if (!director.music) {
+    statusEl.textContent = 'load a track first';
+    return;
+  }
+  exporting = true;
+  setCinematic(true);
+  renderer.setAnimationLoop(null);
+  director.startOffline();
+  const nodeFrame = renderer._nodes.nodeFrame; // the clock of the shaders' `time`
+  const t0 = nodeFrame.time;
+  const s = director.settings;
+  const slug = director.music.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  try {
+    const path = await exportVideo({
+      canvas: renderer.domElement,
+      duration: director.music.duration,
+      fps: 30,
+      audio: { buffer: director.music.buffer, start: s.start, fadeOut: s.fadeOut },
+      name: `${story ? 'story' : 'video'}-${slug}-${stamp}`,
+      renderFrame: (time, step) => {
+        director.offline.time = time;
+        nodeFrame.time = t0 + time;
+        nodeFrame.deltaTime = step;
+        tick(step);
+      },
+      onProgress: (k) => (statusEl.textContent = `exporting the video: ${Math.round(k * 100)}%`),
+    });
+    statusEl.textContent = `video saved: ${path}`;
+  } catch (err) {
+    console.error(err);
+    statusEl.textContent = `export failed: ${err.message ?? err}`;
+  }
+  director.stop();
+  exporting = false;
+  renderer.setAnimationLoop(() => tick());
+}
+const toggleStory = (on) => {
+  if (on) query.set('story', '');
+  else query.delete('story');
+  location.search = query.toString().replace('story=', 'story');
+};
+fCine.add({ story }, 'story').name('story format 9:16 (reloads)').onChange(toggleStory);
+// The export muxes on the dev server (ffmpeg), so it is only offered there.
+if (import.meta.env.DEV) fCine.add({ go: exportStory }, 'go').name('export video (MP4)');
+fCine.add(director.settings, 'recordCuts').name('tap my cuts (space)');
+fCine.add(director.settings, 'myCuts').name('use my cuts').onChange(updateStatus);
+fCine.add(director.settings, 'tapLatency', 0, 0.3, 0.01).name('tap latency (s)');
 fCine
   .add({ copy: () => navigator.clipboard.writeText(JSON.stringify(director.myCuts ?? [])) }, 'copy')
-  .name('copier mes coupes');
+  .name('copy my cuts');
 fCine
   .add({ clear: () => (director.clearMyCuts(), updateStatus()) }, 'clear')
-  .name('effacer mes coupes');
+  .name('clear my cuts');
 director.onTake = () => {
   director.settings.recordCuts = false;
   gui.controllersRecursive().forEach((c) => c.updateDisplay());
@@ -461,24 +535,24 @@ director.onTake = () => {
 };
 
 const fAscii = gui.addFolder('ASCII');
-fAscii.add(settings, 'ascii').name('effet ASCII').onChange((v) => (ascii.uniforms.raw.value = v ? 0 : 1));
+fAscii.add(settings, 'ascii').name('ASCII effect').onChange((v) => (ascii.uniforms.raw.value = v ? 0 : 1));
 fAscii.add(settings, 'colorMode', COLOR_MODE_NAMES).name('palette').onChange((v) => (ascii.uniforms.colorMode.value = ascii.colorModes[v]));
-fAscii.add(settings, 'cellWidth', 4, 20, 1).name('largeur cellule').onFinishChange(rebuildAtlas);
-fAscii.add(settings, 'cellHeight', 6, 32, 1).name('hauteur cellule').onFinishChange(rebuildAtlas);
-fAscii.add(ascii.uniforms.exposure, 'value', 0.2, 4, 0.01).name('exposition');
+fAscii.add(settings, 'cellWidth', 4, 20, 1).name('cell width').onFinishChange(rebuildAtlas);
+fAscii.add(settings, 'cellHeight', 6, 32, 1).name('cell height').onFinishChange(rebuildAtlas);
+fAscii.add(ascii.uniforms.exposure, 'value', 0.2, 4, 0.01).name('exposure');
 fAscii.add(ascii.uniforms.gamma, 'value', 0.3, 2, 0.01).name('gamma');
-fAscii.add(ascii.uniforms.edges, 'value', 0, 1, 1).name('contours');
-fAscii.add(ascii.uniforms.edgeThreshold, 'value', 0.01, 0.5, 0.005).name('seuil contours');
-fAscii.add(ascii.uniforms.jitter, 'value', 0, 1, 0.01).name('désordre herbe');
-fAscii.add(ascii.uniforms.letterbox, 'value', 0, 0.3, 0.01).name('bandes cinéma');
+fAscii.add(ascii.uniforms.edges, 'value', 0, 1, 1).name('edges');
+fAscii.add(ascii.uniforms.edgeThreshold, 'value', 0.01, 0.5, 0.005).name('edge threshold');
+fAscii.add(ascii.uniforms.jitter, 'value', 0, 1, 0.01).name('grass jitter');
+fAscii.add(ascii.uniforms.letterbox, 'value', 0, 0.3, 0.01).name('letterbox');
 
-const fFx = gui.addFolder('Particules');
-fFx.add(settings, 'steps').name('poussière aux foulées');
-fFx.add(sparks.uniforms.stepDensity, 'value', 0, sparks.burst, 1).name('densité poussière');
-fFx.add(sparks.uniforms.strength, 'value', 0, 3, 0.01).name('force poussière');
-fFx.add(settings, 'trail').name('traînée');
-fFx.add(sparks.uniforms.trailDensity, 'value', 0, sparks.burst, 1).name('densité traînée');
-fFx.add(sparks.uniforms.size, 'value', 0.02, 0.3, 0.005).name('taille');
+const fFx = gui.addFolder('Particles');
+fFx.add(settings, 'steps').name('dust at footsteps');
+fFx.add(sparks.uniforms.stepDensity, 'value', 0, sparks.burst, 1).name('dust density');
+fFx.add(sparks.uniforms.strength, 'value', 0, 3, 0.01).name('dust strength');
+fFx.add(settings, 'trail').name('trail');
+fFx.add(sparks.uniforms.trailDensity, 'value', 0, sparks.burst, 1).name('trail density');
+fFx.add(sparks.uniforms.size, 'value', 0.02, 0.3, 0.005).name('size');
 
 // Space taps a cut while « taper mes coupes » records, before any button sees it.
 window.addEventListener(
@@ -505,12 +579,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  rebuildAtlas();
+  fitCanvas();
+  if (!story) rebuildAtlas();
 });
 
 await setCharacter(settings.character);
 if (query.has('cinema')) setCinematic(true);
-renderer.setAnimationLoop(tick);
+renderer.setAnimationLoop(() => tick());

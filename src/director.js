@@ -18,7 +18,7 @@ export const SHOTS = {
       look.set(T.x, T.y - h * 0.05, T.z + h * 0.3);
     },
   },
-  face: {
+  front: {
     fov: 38,
     tempo: 0.45,
     place: (cam, look, T, t, h) => {
@@ -27,7 +27,7 @@ export const SHOTS = {
       look.set(T.x, T.y + h * 0.1, T.z);
     },
   },
-  sabots: {
+  hooves: {
     fov: 32,
     tempo: 0.35,
     place: (cam, look, T, t, h) => {
@@ -35,7 +35,7 @@ export const SHOTS = {
       look.set(T.x, h * 0.2, T.z + h * 0.15);
     },
   },
-  passage: {
+  flyby: {
     fov: 34,
     place: (cam, look, T, t, h, fixed) => {
       // The camera waits by the track, the horse runs past it.
@@ -43,29 +43,21 @@ export const SHOTS = {
       look.copy(T);
     },
   },
-  grue: {
+  crane: {
     fov: 50,
     place: (cam, look, T, t, h) => {
       cam.set(h * 2.8, h * 2.2 - t * 0.15, -h * 1.6 + t * 0.3).add(T);
       look.copy(T);
     },
   },
-  arriere: {
+  behind: {
     fov: 42,
     place: (cam, look, T, t, h) => {
       cam.set(-h * 0.7, h * 0.6, -h * 1.6).add(T);
       look.set(T.x, T.y + h * 0.1, T.z + h * 0.8);
     },
   },
-  portrait: {
-    fov: 28,
-    tempo: 0.4,
-    place: (cam, look, T, t, h) => {
-      cam.set(h * 1.3, h * 0.4, h * 0.3 + t * 0.06).add(T);
-      look.set(T.x, T.y + h * 0.15, T.z);
-    },
-  },
-  dessus: {
+  top: {
     fov: 40,
     place: (cam, look, T, t, h) => {
       v.set(0.01, h * 3.4, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, t * 0.15);
@@ -209,11 +201,13 @@ export class Director {
     this.freeClock = 0;
     this.music = null; // { name, buffer, bpm, beats }
     this.audio = null; // { context, source, gain, startedAt }
+    this.offline = null; // { time }: a silent run driven frame by frame, for the video export
+    this.frame = 1; // camera distance factor, above 1 for the vertical format
     this.fade = 0;
   }
 
   get playing() {
-    return !!this.audio;
+    return !!this.audio || !!this.offline;
   }
 
   async loadMusic(file) {
@@ -268,7 +262,23 @@ export class Director {
     this.cut(true);
   }
 
+  /**
+   * Runs the track without sound, its time set from outside (`offline.time`),
+   * so a video can be rendered frame by frame at a steady rate.
+   */
+  startOffline() {
+    if (!this.music) return;
+    this.stop();
+    this.offline = { time: 0 };
+    this.beatIndex = -1;
+    this.cutIndex = -1;
+    this.take = null;
+    this.settings.enabled = true;
+    this.cut(true);
+  }
+
   stop() {
+    this.offline = null;
     if (!this.audio) return;
     this.finishTake();
     this.audio.source.onended = null;
@@ -278,6 +288,7 @@ export class Director {
 
   /** Song time in seconds, or null without music. */
   songTime() {
+    if (this.offline) return this.offline.time;
     return this.audio ? this.context.currentTime - this.audio.startedAt : null;
   }
 
@@ -328,7 +339,7 @@ export class Director {
 
   /** The score being followed, if any. */
   get score() {
-    return this.settings.followScore && this.audio ? this.music?.score : null;
+    return this.settings.followScore && this.playing ? this.music?.score : null;
   }
 
   cut(first = false, pool = SHOT_NAMES, tempo = null) {
@@ -415,6 +426,11 @@ export class Director {
 
     this.shotTime += dt;
     SHOTS[this.shot].place(this.cam, this.look, target, this.shotTime, height, this.fixed);
+    if (this.frame !== 1) {
+      // Narrower frame (vertical video): step back along the line of sight.
+      this.cam.sub(this.look).multiplyScalar(this.frame).add(this.look);
+      this.cam.y = Math.max(this.cam.y, 0.12);
+    }
     this.camera.position.copy(this.cam);
     this.camera.lookAt(this.look);
     const withMusic = time !== null;

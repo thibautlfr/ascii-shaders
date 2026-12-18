@@ -31,7 +31,7 @@ import { ATLAS_COLS, ATLAS_ROWS, CHARSETS, ROW } from './glyphs.js';
 // Material ids written by the scene into the `matId` render target.
 export const MAT = { sky: 0, ground: 1, body: 2, spark: 3, rain: 4 };
 
-const COLOR_MODES = { Couleurs: 0, Phosphore: 1, Ambre: 2, Blanc: 3 };
+const COLOR_MODES = { Colour: 0, Phosphor: 1, Amber: 2, White: 3 };
 
 /** Colour of a glyph or a dither dot: the scene hue, or a fixed phosphor colour. */
 export const paletteTint = (hue, mode) =>

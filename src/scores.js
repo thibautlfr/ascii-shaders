@@ -41,21 +41,21 @@ export const SCORES = [
     sections: [
       {
         from: 0, // intro
-        shots: ['travelling', 'grue', 'portrait', 'dessus', 'passage'],
+        shots: ['travelling', 'crane', 'top', 'flyby'],
         rects: 0.2,
         burst: 1,
         enter: { look: 0, clear: true },
       },
       {
         from: 31, // the words speed up, the bass comes in on the next beat
-        shots: ['arriere', 'passage', 'travelling', 'sabots', 'grue'],
+        shots: ['behind', 'flyby', 'travelling', 'hooves', 'crane'],
         tempo: 1,
         burst: 1,
         enter: { glitch: 0.2 },
       },
       {
         from: 38, // two beats before the drop: a glitch on each
-        shots: ['face', 'sabots', 'dessus', 'arriere'],
+        shots: ['front', 'hooves', 'top', 'behind'],
         tempo: 1,
         burst: 2,
         glitchEach: 0.12,
@@ -63,7 +63,7 @@ export const SCORES = [
       ...[40, 48, 56].flatMap((drop) => [
         {
           from: drop, // the drop and its returns
-          shots: ['face', 'sabots', 'passage', 'arriere', 'travelling'],
+          shots: ['front', 'hooves', 'flyby', 'behind', 'travelling'],
           tempo: 1,
           burst: 2,
           rects: 0.5,
@@ -72,7 +72,7 @@ export const SCORES = [
         },
         {
           from: drop + 6, // the silence, and the last words: almost frozen, clean ASCII
-          shots: ['portrait', 'face', 'sabots'],
+          shots: ['front', 'behind', 'hooves'],
           tempo: 0.12,
           burst: 0,
           enter: { look: 0, clear: true },
