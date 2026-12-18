@@ -24,6 +24,7 @@ npm run dev
 - `?crt` starts with the cathode ray tube effect.
 - `?cinema` starts in the cinematic mode.
 - `?story` renders in the vertical 9:16 format of stories, 1080 × 1920.
+- `?landscape` renders in a fixed 1920 × 1080, for landscape videos.
 - `?webgl` forces the WebGL 2 backend.
 - `G` triggers a glitch now, `C` toggles the cinematic mode, `P` plays or stops the music.
 - `H` hides the interface, for clean captures. The « letterbox » slider adds cinema bars and « time speed » slows everything down.

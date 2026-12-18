@@ -41,13 +41,14 @@ const settings = {
 // Vertical format for stories: a fixed 1080 × 1920 canvas (540 × 960 at a pixel
 // ratio of 2, so the glyphs have the size they have on a retina screen),
 // scaled down to fit the window.
+// `?landscape` does the same in 1920 × 1080, for videos.
 const story = query.has('story');
-const STORY = { width: 540, height: 960, pixelRatio: 2 };
+const FIXED = story ? { width: 540, height: 960, pixelRatio: 2 } : query.has('landscape') ? { width: 960, height: 540, pixelRatio: 2 } : null;
 
 // Renderer: WebGPU when the browser has it, WebGL 2 otherwise (same code, TSL compiles to both).
 const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: query.has('webgl') });
-renderer.setPixelRatio(story ? STORY.pixelRatio : Math.min(window.devicePixelRatio, 2));
-renderer.setSize(story ? STORY.width : window.innerWidth, story ? STORY.height : window.innerHeight, !story);
+renderer.setPixelRatio(FIXED ? FIXED.pixelRatio : Math.min(window.devicePixelRatio, 2));
+renderer.setSize(FIXED ? FIXED.width : window.innerWidth, FIXED ? FIXED.height : window.innerHeight, !FIXED);
 renderer.setClearColor(0x000000, 1);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
@@ -67,10 +68,10 @@ controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI * 0.47;
 
 function fitCanvas() {
-  if (story) {
-    const k = Math.min(window.innerWidth / STORY.width, window.innerHeight / STORY.height);
-    Object.assign(renderer.domElement.style, { width: `${STORY.width * k}px`, height: `${STORY.height * k}px`, margin: '0 auto' });
-    camera.aspect = STORY.width / STORY.height;
+  if (FIXED) {
+    const k = Math.min(window.innerWidth / FIXED.width, window.innerHeight / FIXED.height);
+    Object.assign(renderer.domElement.style, { width: `${FIXED.width * k}px`, height: `${FIXED.height * k}px`, margin: '0 auto' });
+    camera.aspect = FIXED.width / FIXED.height;
   } else {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -493,7 +494,7 @@ async function exportStory() {
       duration: director.music.duration,
       fps: 30,
       audio: { buffer: director.music.buffer, start: s.start, fadeOut: s.fadeOut },
-      name: `${story ? 'story' : 'video'}-${slug}-${stamp}`,
+      name: `${story ? 'story' : FIXED ? 'landscape' : 'video'}-${slug}-${stamp}`,
       renderFrame: (time, step) => {
         director.offline.time = time;
         nodeFrame.time = t0 + time;
@@ -580,7 +581,7 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', () => {
   fitCanvas();
-  if (!story) rebuildAtlas();
+  if (!FIXED) rebuildAtlas();
 });
 
 await setCharacter(settings.character);
